@@ -3317,6 +3317,16 @@ mg_get_user_connection_data(const struct mg_connection *conn)
 
 
 CIVETWEB_API int
+mg_take_socket(struct mg_connection *conn)
+{
+	int sock = (int)conn->client.sock;
+	conn->client.sock = INVALID_SOCKET;
+	conn->must_close = 1;
+	return sock;
+}
+
+
+CIVETWEB_API int
 mg_get_server_ports(const struct mg_context *ctx,
                     int size,
                     struct mg_server_port *ports)

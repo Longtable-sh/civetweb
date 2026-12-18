@@ -670,6 +670,14 @@ CIVETWEB_API void *
 mg_get_user_connection_data(const struct mg_connection *conn);
 
 
+/* Gives the connection's socket to the caller, who now owns
+   it and must close it. To be called from a request handler, once, as the
+   last thing it does with the connection: CivetWeb does not read, write or
+   close the socket after this, and the worker thread is free as soon as the
+   handler returns. */
+CIVETWEB_API int mg_take_socket(struct mg_connection *conn);
+
+
 /* Get a formatted link corresponding to the current request
 
    Parameters:
