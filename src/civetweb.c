@@ -660,6 +660,7 @@ typedef const char *SOCK_OPT_TYPE;
 #define fdopen(x, y) (_fdopen((x), (y)))
 #define write(x, y, z) (_write((x), (y), (unsigned)z))
 #define read(x, y, z) (_read((x), (y), (unsigned)z))
+#define lseek(x, y, z) (_lseeki64((x), (y), (z)))
 #define flockfile(x) ((void)pthread_mutex_lock(&global_log_file_lock))
 #define funlockfile(x) ((void)pthread_mutex_unlock(&global_log_file_lock))
 #define sleep(x) (Sleep((x)*1000))
@@ -10455,7 +10456,7 @@ send_file_data(struct mg_connection *conn,
 		}
 #endif
 		if ((offset > 0)
-		    && (lseek(fileno(filep->access.fp), (off_t)offset, SEEK_SET) < 0)) {
+		    && (lseek(fileno(filep->access.fp), offset, SEEK_SET) < 0)) {
 			mg_cry_internal(conn,
 			                "%s: fseeko() failed: %s",
 			                __func__,
