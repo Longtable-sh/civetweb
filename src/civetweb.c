@@ -3328,6 +3328,13 @@ mg_take_socket(struct mg_connection *conn)
 
 
 CIVETWEB_API int
+mg_get_response_status(const struct mg_connection *conn)
+{
+	return conn ? conn->status_code : -1;
+}
+
+
+CIVETWEB_API int
 mg_get_server_ports(const struct mg_context *ctx,
                     int size,
                     struct mg_server_port *ports)

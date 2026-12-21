@@ -677,6 +677,8 @@ mg_get_user_connection_data(const struct mg_connection *conn);
    handler returns. */
 CIVETWEB_API int mg_take_socket(struct mg_connection *conn);
 
+CIVETWEB_API int mg_get_response_status(const struct mg_connection *conn);
+
 
 /* Get a formatted link corresponding to the current request
 
