@@ -45,6 +45,7 @@
 #endif
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #ifdef __cplusplus
@@ -675,7 +676,7 @@ mg_get_user_connection_data(const struct mg_connection *conn);
    last thing it does with the connection: CivetWeb does not read, write or
    close the socket after this, and the worker thread is free as soon as the
    handler returns. */
-CIVETWEB_API int mg_take_socket(struct mg_connection *conn);
+CIVETWEB_API int64_t mg_take_socket(struct mg_connection *conn);
 
 CIVETWEB_API int mg_get_response_status(const struct mg_connection *conn);
 

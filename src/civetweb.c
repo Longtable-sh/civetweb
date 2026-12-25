@@ -926,10 +926,18 @@ typedef unsigned short int in_port_t;
 
 #else
 #if !defined(SSL_LIB)
+#if defined(__linux__) && defined(OPENSSL_API_3_0)
+#define SSL_LIB "libssl.so.3"
+#else
 #define SSL_LIB "libssl.so"
 #endif
+#endif
 #if !defined(CRYPTO_LIB)
+#if defined(__linux__) && defined(OPENSSL_API_3_0)
+#define CRYPTO_LIB "libcrypto.so.3"
+#else
 #define CRYPTO_LIB "libcrypto.so"
+#endif
 #endif
 #endif
 #if !defined(O_BINARY)
@@ -3317,10 +3325,14 @@ mg_get_user_connection_data(const struct mg_connection *conn)
 }
 
 
-CIVETWEB_API int
+CIVETWEB_API int64_t
 mg_take_socket(struct mg_connection *conn)
 {
-	int sock = (int)conn->client.sock;
+	int64_t sock;
+	if (!conn || conn->ssl || conn->client.sock == INVALID_SOCKET) {
+		return -1;
+	}
+	sock = (int64_t)conn->client.sock;
 	conn->client.sock = INVALID_SOCKET;
 	conn->must_close = 1;
 	return sock;
@@ -3330,7 +3342,13 @@ mg_take_socket(struct mg_connection *conn)
 CIVETWEB_API int
 mg_get_response_status(const struct mg_connection *conn)
 {
-	return conn ? conn->status_code : -1;
+	if (!conn) {
+		return -1;
+	}
+	if (conn->connection_type == CONNECTION_TYPE_RESPONSE) {
+		return conn->response_info.status_code;
+	}
+	return conn->status_code;
 }
 
 
@@ -10566,6 +10584,22 @@ fclose_on_exec(struct mg_file_access *filep, struct mg_connection *conn)
 
 #if !defined(NO_FILESYSTEMS)
 static void
+send_file_cache_header(struct mg_connection *conn, const char *headers)
+{
+	while (headers && *headers) {
+		if (!mg_strncasecmp(headers, "Cache-Control:", 14)) {
+			return;
+		}
+		headers = strchr(headers, '\n');
+		if (headers) {
+			headers++;
+		}
+	}
+	send_static_cache_header(conn);
+}
+
+
+static void
 handle_static_file_request(struct mg_connection *conn,
                            const char *path,
                            struct mg_file *filep,
@@ -10726,7 +10760,7 @@ handle_static_file_request(struct mg_connection *conn,
 
 	/* Create 2xx (200, 206) response */
 	mg_response_header_start(conn, conn->status_code);
-	send_static_cache_header(conn);
+	send_file_cache_header(conn, additional_headers);
 	send_additional_header(conn);
 	send_cors_header(conn);
 	mg_response_header_add(conn,
@@ -10834,7 +10868,8 @@ is_not_modified(const struct mg_connection *conn,
 
 static void
 handle_not_modified_static_file_request(struct mg_connection *conn,
-                                        struct mg_file *filep)
+                                        struct mg_file *filep,
+                                        const char *additional_headers)
 {
 	char lm[64], etag[64];
 
@@ -10847,7 +10882,10 @@ handle_not_modified_static_file_request(struct mg_connection *conn,
 
 	/* Create 304 "not modified" response */
 	mg_response_header_start(conn, 304);
-	send_static_cache_header(conn);
+	send_file_cache_header(conn, additional_headers);
+	if (additional_headers && *additional_headers) {
+		mg_response_header_add_lines(conn, additional_headers);
+	}
 	send_additional_header(conn);
 	mg_response_header_add(conn, "Last-Modified", lm, -1);
 	mg_response_header_add(conn, "Etag", etag, -1);
@@ -10892,7 +10930,7 @@ mg_send_mime_file2(struct mg_connection *conn,
 #if !defined(NO_CACHING)
 		if (is_not_modified(conn, &file.stat)) {
 			/* Send 304 "Not Modified" - this must not send any body data */
-			handle_not_modified_static_file_request(conn, &file);
+			handle_not_modified_static_file_request(conn, &file, additional_headers);
 		} else
 #endif /* NO_CACHING */
 		    if (file.stat.is_directory) {
@@ -13407,10 +13445,8 @@ mg_unlock_context(struct mg_context *ctx)
 #if defined(USE_WEBSOCKET)
 
 #if !defined(NO_SSL_DL)
-#if !defined(OPENSSL_API_3_0)
 #define SHA_API static
 #include "sha1.inl"
-#endif
 #endif
 
 static int
@@ -13419,7 +13455,7 @@ send_websocket_handshake(struct mg_connection *conn, const char *websock_key)
 	static const char *magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 	char buf[100], sha[20], b64_sha[sizeof(sha) * 2];
 	size_t dst_len = sizeof(b64_sha);
-#if !defined(OPENSSL_API_3_0)
+#if !defined(OPENSSL_API_3_0) || !defined(NO_SSL_DL)
 	SHA_CTX sha_ctx;
 #endif
 	int truncated;
@@ -13433,7 +13469,7 @@ send_websocket_handshake(struct mg_connection *conn, const char *websock_key)
 
 	DEBUG_TRACE("%s", "Send websocket handshake");
 
-#if defined(OPENSSL_API_3_0)
+#if defined(OPENSSL_API_3_0) && defined(NO_SSL_DL)
 	EVP_Digest((unsigned char *)buf,
 	           (uint32_t)strlen(buf),
 	           (unsigned char *)sha,
@@ -15743,7 +15779,7 @@ handle_request(struct mg_connection *conn)
 #if !defined(NO_CACHING)
 	if ((!conn->in_error_handler) && is_not_modified(conn, &file.stat)) {
 		/* Send 304 "Not Modified" - this must not send any body data */
-		handle_not_modified_static_file_request(conn, &file);
+		handle_not_modified_static_file_request(conn, &file, NULL);
 		DEBUG_TRACE("handling %s request to %s done (not modified)",
 		            ri->request_method,
 		            path);
@@ -15854,7 +15890,7 @@ handle_file_based_request(struct mg_connection *conn,
 #if !defined(NO_CACHING)
 	if ((!conn->in_error_handler) && is_not_modified(conn, &file->stat)) {
 		/* Send 304 "Not Modified" - this must not send any body data */
-		handle_not_modified_static_file_request(conn, file);
+		handle_not_modified_static_file_request(conn, file, NULL);
 		return;
 	}
 #endif /* !NO_CACHING */
